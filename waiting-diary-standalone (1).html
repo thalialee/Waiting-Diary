@@ -1,0 +1,635 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Waiting Diary</title>
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body>
+    <div id="root"></div>
+    
+    <script type="text/babel">
+        const { useState, useEffect } = React;
+        
+        // Your Google Apps Script Web App URL
+        const GOOGLE_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbzjm_Hjj2-TQu7zqKzhTqR82zP9MXCMgclzch7ufviLxL_GGvo_Fm9nlY4d7HrzX0CJyg/exec';
+        
+        const WaitingDiary = () => {
+          const [view, setView] = useState('loading');
+          const [user, setUser] = useState(null);
+          const [entries, setEntries] = useState([]);
+          const [currentEntry, setCurrentEntry] = useState(null);
+          const [emotionPoints, setEmotionPoints] = useState([
+            { id: 'start', label: 'Start', emotion: '', custom: '' },
+            { id: 'end', label: 'End', emotion: '', custom: '' }
+          ]);
+          const [isSubmitting, setIsSubmitting] = useState(false);
+
+          const emotions = [
+            { name: 'Happy', emoji: '😊' }, { name: 'Content', emoji: '😌' }, { name: 'Bored', emoji: '😑' },
+            { name: 'Anxious', emoji: '😰' }, { name: 'Frustrated', emoji: '😤' }, { name: 'Tired', emoji: '😴' },
+            { name: 'Irritated', emoji: '😒' }, { name: 'Neutral', emoji: '😐' },
+            { name: 'Other', emoji: '✏️' }
+          ];
+
+          const facts = [
+            "The average person spends about 6 months of their lifetime waiting in lines.",
+            "Studies show that people perceive wait times as 36% longer when anxious.",
+            "Disney theme parks design queues to feel shorter with entertainment.",
+            "In the UK, people spend 6 hours per month waiting in queues.",
+            "Airport security visibility reduces perceived wait time by 30%.",
+            "Occupied time feels 35% shorter than unoccupied time.",
+            "Music in waiting areas reduces perceived wait time by 15%.",
+            "Mirrors near elevators reduce complaints about wait times.",
+            "Pre-process waits feel longer than in-process waits."
+          ];
+
+          const config = {
+            waitingTypes: ['Queue/Line Outside', 'Checkout/Cashier', 'Waiting Room', 'Public Transit Stop/Station', 'Other'],
+            subTypes: {
+              'Queue/Line Outside': ['For a restaurant/bar/cafe', 'For nightlife', 'For a shop', 'For an event/venue', 'Other'],
+              'Checkout/Cashier': ['Grocery store', 'Retail store', 'Pharmacy', 'Fast food restaurant', 'Other'],
+              'Public Transit Stop/Station': ['Subway/Metro', 'Bus stop', 'Train station', 'Airport', 'Ferry terminal', 'Other'],
+              'Waiting Room': ['Doctor/Medical', 'Dentist', 'Hospital/ER', 'Government office/DMV', 'Service center', 'Other']
+            },
+            durations: ['Less than 5 min', '5-15 min', '15-30 min', '30-60 min', 'Over an hour'],
+            activities: ['Phone/Device', 'Reading', 'People-watching', 'Daydreaming', 'Talking to others', 'Other'],
+            withWho: ['Solo', 'With friends/family', 'Surrounded by strangers', 'Other'],
+            socialVibes: ['Crowded space', 'Quiet/sparse', 'Other'],
+            spaceFeels: ['Comfortable', 'Uncomfortable', 'Cramped', 'Spacious', 'Pleasant', 'Unpleasant', 'Neutral', 'Other'],
+            notableThings: [
+              { name: 'Barriers (barricades, posts and belts, etc.)', icon: '🚧' },
+              { name: 'Seating', icon: '💺' }, { name: 'Signs/displays', icon: '📋' },
+              { name: 'Plants/greenery', icon: '🌿' }, { name: 'Art/decor', icon: '🎨' },
+              { name: 'Windows/natural light', icon: '🪟' }, { name: 'Screens/TVs', icon: '📺' },
+              { name: 'Music/sounds', icon: '🎵' }, { name: 'Nothing notable', icon: '⚪' }, { name: 'Other', icon: '✏️' }
+            ]
+          };
+
+          useEffect(() => { 
+            const storedUser = localStorage.getItem('currentUser');
+            if (storedUser) {
+              try {
+                const userData = JSON.parse(storedUser);
+                setUser(userData);
+                loadUserEntries(userData.participantID);
+              } catch { 
+                setView('onboarding'); 
+              }
+            } else {
+              setView('onboarding');
+            }
+          }, []);
+
+          const loadUserEntries = async (participantID) => {
+            try {
+              const response = await fetch(`${GOOGLE_SCRIPT_URL}?action=getEntries&participantID=${participantID}`);
+              const data = await response.json();
+              if (data.success) {
+                setEntries(data.entries || []);
+              }
+            } catch (error) {
+              console.error('Error loading entries:', error);
+            }
+            setView('dashboard');
+          };
+
+          const createUser = async (firstName, ageRange) => {
+            const participantID = `P${Date.now()}_${Math.random().toString(36).substr(2, 6).toUpperCase()}`;
+            const userData = { participantID, firstName, ageRange, createdAt: new Date().toISOString() };
+            
+            try {
+              await fetch(GOOGLE_SCRIPT_URL, {
+                method: 'POST',
+                mode: 'no-cors',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  action: 'createUser',
+                  user: userData
+                })
+              });
+              
+              localStorage.setItem('currentUser', JSON.stringify(userData));
+              setUser(userData);
+              setView('dashboard');
+            } catch (error) {
+              console.error('Error creating user:', error);
+              alert('There was an error saving your information. Please check your internet connection and try again.');
+            }
+          };
+
+          const saveEntry = async () => {
+            setIsSubmitting(true);
+            const entry = {
+              ...currentEntry, 
+              entryID: `E${Date.now()}`, 
+              participantID: user.participantID,
+              participantName: user.firstName,
+              participantAge: user.ageRange,
+              timestamp: new Date().toISOString(), 
+              emotions: emotionPoints
+            };
+            
+            try {
+              await fetch(GOOGLE_SCRIPT_URL, {
+                method: 'POST',
+                mode: 'no-cors',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  action: 'saveEntry',
+                  entry: entry
+                })
+              });
+              
+              const updated = [entry, ...entries];
+              setEntries(updated);
+              
+              setCurrentEntry(null);
+              setEmotionPoints([
+                { id: 'start', label: 'Start', emotion: '', custom: '' },
+                { id: 'end', label: 'End', emotion: '', custom: '' }
+              ]);
+              setView('dashboard');
+              
+              setTimeout(() => {
+                alert('✨ Moment saved! Thank you for contributing to this research.');
+              }, 300);
+            } catch (error) {
+              console.error('Error saving entry:', error);
+              alert('There was an error saving your entry. Please check your internet connection and try again.');
+            } finally {
+              setIsSubmitting(false);
+            }
+          };
+
+          const getDailyFact = () => facts[Math.floor((new Date() - new Date(new Date().getFullYear(), 0, 0)) / 86400000) % facts.length];
+
+          if (view === 'loading') {
+            return <div className="min-h-screen bg-gradient-to-b from-stone-50 to-amber-50 flex items-center justify-center">
+              <p className="text-stone-600 font-light">Loading...</p>
+            </div>;
+          }
+
+          if (view === 'onboarding') {
+            return <Onboarding createUser={createUser} />;
+          }
+
+          if (view === 'dashboard') {
+            const fact = getDailyFact();
+            
+            return (
+              <div className="min-h-screen bg-gradient-to-b from-stone-50 to-amber-50 p-4">
+                <div className="max-w-4xl mx-auto py-8">
+                  <div className="bg-white rounded-3xl shadow-sm p-6 md:p-8 mb-6 border border-stone-200">
+                    <h1 className="text-3xl font-light text-stone-800 mb-6">Hi {user.firstName}, Your Waiting Moments 🌟</h1>
+                    
+                    <div className="mb-6 bg-gradient-to-r from-purple-50 to-violet-50 rounded-2xl p-6 border border-purple-100">
+                      <div className="flex items-start gap-4">
+                        <svg className="w-8 h-8 text-purple-600 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" />
+                        </svg>
+                        <div>
+                          <h3 className="text-lg font-normal text-stone-900 mb-2">Did You Know?</h3>
+                          <p className="text-sm text-stone-700 font-light leading-relaxed">{fact}</p>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="bg-gradient-to-br from-amber-50 to-orange-50 rounded-2xl p-6 border border-amber-100 mb-6">
+                      <p className="text-4xl font-light text-amber-700 mb-1">{entries.length}</p>
+                      <p className="text-sm text-stone-600 font-light">Moments Captured</p>
+                    </div>
+
+                    {entries.length === 0 && (
+                      <div className="mt-6 text-center py-8">
+                        <p className="text-stone-500 text-lg font-light">Ready to capture your first waiting moment? ✨</p>
+                      </div>
+                    )}
+
+                    {entries.length > 0 && (
+                      <div className="mt-6">
+                        <h3 className="text-xl font-light text-stone-800 mb-4">Your Recent Moments</h3>
+                        <div className="grid gap-4">
+                          {entries.slice(0, 5).map(entry => (
+                            <div key={entry.entryID} className="bg-gradient-to-r from-stone-50 to-amber-50 rounded-2xl p-4 border border-stone-200">
+                              <div className="flex items-start justify-between">
+                                <div className="flex-1">
+                                  <div className="flex items-center gap-2 mb-2">
+                                    <span className="text-2xl">📍</span>
+                                    <span className="font-normal text-stone-900">{entry.waitingType}</span>
+                                    <span className="text-sm text-stone-500">• {entry.duration}</span>
+                                  </div>
+                                  <p className="text-sm text-stone-600 font-light">
+                                    {new Date(entry.timestamp).toLocaleDateString('en-US', { 
+                                      weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' 
+                                    })}
+                                  </p>
+                                </div>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  <button onClick={() => {
+                    setCurrentEntry({
+                      waitingType: '', waitingTypeOther: '', waitingSubType: '', waitingSubTypeOther: '',
+                      duration: '', 
+                      experienceDate: new Date().toISOString().split('T')[0],
+                      experienceTime: new Date().toTimeString().slice(0, 5), 
+                      activities: [], activitiesOther: '', withWho: '', withWhoOther: '', 
+                      socialVibe: '', socialVibeOther: '', spaceFeel: '', spaceFeelOther: '', 
+                      notableThings: [], notableThingsOther: '', objectInfluence: '',
+                      photo: null, additionalThoughts: ''
+                    });
+                    setView('entry');
+                  }} className="fixed bottom-8 right-8 bg-amber-600 text-white rounded-full p-4 shadow-lg hover:shadow-xl transition-all hover:scale-110">
+                    <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
+                    </svg>
+                  </button>
+                </div>
+              </div>
+            );
+          }
+
+          if (view === 'entry') {
+            return <EntryView 
+              currentEntry={currentEntry} 
+              setCurrentEntry={setCurrentEntry} 
+              emotionPoints={emotionPoints}
+              setEmotionPoints={setEmotionPoints} 
+              saveEntry={saveEntry} 
+              setView={setView} 
+              config={config} 
+              emotions={emotions}
+              isSubmitting={isSubmitting}
+            />;
+          }
+        };
+
+        const Onboarding = ({ createUser }) => {
+          const [firstName, setFirstName] = useState('');
+          const [ageRange, setAgeRange] = useState('');
+          const ageRanges = ['18-24', '25-34', '35-44', '45-54', '55-64', '65+', 'Prefer not to say'];
+          
+          return (
+            <div className="min-h-screen bg-gradient-to-b from-stone-50 to-amber-50 p-4">
+              <div className="max-w-2xl mx-auto pt-12">
+                <div className="bg-white rounded-3xl shadow-sm p-8 md:p-12 border border-stone-200">
+                  <h1 className="text-4xl font-light text-stone-800 mb-4">Welcome to Your Waiting Diary ✨</h1>
+                  <p className="text-stone-600 mb-4 leading-relaxed font-light">
+                    This diary helps us understand your experiences while waiting. Over the next 2-3 weeks, 
+                    you'll capture moments from queues, waiting rooms, transit stops, and more.
+                  </p>
+                  <div className="bg-amber-50 rounded-2xl p-4 mb-8 border border-amber-100">
+                    <p className="text-sm text-stone-700 font-light">
+                      <strong className="font-medium">Research & Privacy:</strong> Your responses are used purely for thesis research purposes 
+                      and help us reimagine waiting spaces. Your entries will be shared with the researcher for analysis.
+                    </p>
+                  </div>
+                  <div className="space-y-6">
+                    <div>
+                      <label className="block text-sm font-light text-stone-700 mb-2">What's your first name?</label>
+                      <input type="text" value={firstName} onChange={(e) => setFirstName(e.target.value)}
+                        className="w-full px-4 py-3 rounded-xl border border-stone-300 focus:border-amber-400 focus:outline-none font-light"
+                        placeholder="Enter your first name" />
+                    </div>
+                    <div>
+                      <label className="block text-sm font-light text-stone-700 mb-2">What's your age range?</label>
+                      <div className="grid grid-cols-2 gap-3">
+                        {ageRanges.map(range => (
+                          <button key={range} onClick={() => setAgeRange(range)}
+                            className={`px-4 py-3 rounded-xl border transition-all font-light ${
+                              ageRange === range ? 'border-amber-400 bg-amber-50 text-amber-700' : 'border-stone-300'
+                            }`}>{range}</button>
+                        ))}
+                      </div>
+                    </div>
+                    <button onClick={() => createUser(firstName, ageRange)} disabled={!firstName || !ageRange}
+                      className="w-full bg-amber-600 text-white py-4 rounded-xl font-light hover:shadow-lg transition-all disabled:opacity-50">
+                      Get Started
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          );
+        };
+
+        const EntryView = ({ currentEntry, setCurrentEntry, emotionPoints, setEmotionPoints, saveEntry, setView, config, emotions, isSubmitting }) => {
+          const canSave = currentEntry.waitingType && currentEntry.duration && emotionPoints[0].emotion && emotionPoints[emotionPoints.length - 1].emotion;
+          
+          const addEmotion = () => {
+            const newPoints = [...emotionPoints];
+            newPoints.splice(emotionPoints.length - 1, 0, { id: `mid_${Date.now()}`, label: 'Middle', emotion: '', custom: '' });
+            setEmotionPoints(newPoints);
+          };
+
+          const updateEmotion = (id, field, value) => {
+            setEmotionPoints(emotionPoints.map(p => p.id === id ? { ...p, [field]: value } : p));
+          };
+
+          const handlePhoto = (e) => {
+            const file = e.target.files[0];
+            if (file) {
+              const reader = new FileReader();
+              reader.onloadend = () => setCurrentEntry({ ...currentEntry, photo: reader.result });
+              reader.readAsDataURL(file);
+            }
+          };
+
+          const toggle = (key, value) => {
+            const curr = currentEntry[key] || [];
+            setCurrentEntry({ ...currentEntry, [key]: curr.includes(value) ? curr.filter(v => v !== value) : [...curr, value] });
+          };
+
+          return (
+            <div className="min-h-screen bg-gradient-to-b from-stone-50 to-amber-50 p-4 pb-24">
+              <div className="max-w-3xl mx-auto py-8">
+                <div className="bg-white rounded-3xl shadow-sm p-6 md:p-8 border border-stone-200">
+                  <div className="flex items-center justify-between mb-6">
+                    <h2 className="text-2xl font-light text-stone-800">New Moment</h2>
+                    <button onClick={() => setView('dashboard')} className="text-stone-500 hover:text-stone-700">
+                      <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                      </svg>
+                    </button>
+                  </div>
+
+                  <div className="space-y-8">
+                    {/* Section 1: The Basics */}
+                    <div className="bg-gradient-to-br from-sky-50 to-blue-50 rounded-3xl p-6 border border-sky-100">
+                      <h3 className="text-2xl font-normal text-stone-900 mb-1">📍 The Basics</h3>
+                      <p className="text-sm text-stone-500 mb-6 font-light">Tell us about your wait</p>
+                      
+                      <div className="mb-5">
+                        <label className="block text-base font-normal text-stone-900 mb-3">Date and time of wait</label>
+                        <div className="grid grid-cols-2 gap-3">
+                          <input type="date" value={currentEntry.experienceDate || ''} 
+                            onChange={(e) => setCurrentEntry({ ...currentEntry, experienceDate: e.target.value })}
+                            className="px-4 py-3 rounded-xl border border-stone-300 focus:border-sky-400 focus:outline-none font-light" />
+                          <input type="time" value={currentEntry.experienceTime || ''} 
+                            onChange={(e) => setCurrentEntry({ ...currentEntry, experienceTime: e.target.value })}
+                            className="px-4 py-3 rounded-xl border border-stone-300 focus:border-sky-400 focus:outline-none font-light" />
+                        </div>
+                      </div>
+
+                      <div className="mb-5">
+                        <label className="block text-base font-normal text-stone-900 mb-3">Where were you waiting? *</label>
+                        <div className="grid grid-cols-2 gap-2">
+                          {config.waitingTypes.map(type => (
+                            <button key={type} onClick={() => setCurrentEntry({ ...currentEntry, waitingType: type, waitingTypeOther: '', waitingSubType: '', waitingSubTypeOther: '' })}
+                              className={`px-3 py-2.5 rounded-xl border text-sm text-left font-light ${
+                                currentEntry.waitingType === type ? 'border-sky-400 bg-white shadow-sm' : 'border-sky-200 bg-white/60'
+                              }`}>{type}</button>
+                          ))}
+                        </div>
+                        {currentEntry.waitingType === 'Other' && (
+                          <input type="text" value={currentEntry.waitingTypeOther || ''} 
+                            onChange={(e) => setCurrentEntry({ ...currentEntry, waitingTypeOther: e.target.value })}
+                            className="w-full mt-2 px-4 py-3 rounded-xl border border-stone-300 focus:border-sky-400 focus:outline-none font-light"
+                            placeholder="Please specify..." />
+                        )}
+                        {currentEntry.waitingType && currentEntry.waitingType !== 'Other' && config.subTypes[currentEntry.waitingType] && (
+                          <div className="mt-3">
+                            <label className="block text-base font-normal text-stone-900 mb-2">What type specifically?</label>
+                            <div className="grid grid-cols-2 gap-2">
+                              {config.subTypes[currentEntry.waitingType].map(sub => (
+                                <button key={sub} onClick={() => setCurrentEntry({ ...currentEntry, waitingSubType: sub, waitingSubTypeOther: '' })}
+                                  className={`px-3 py-2 rounded-xl border text-sm text-left font-light ${
+                                    currentEntry.waitingSubType === sub ? 'border-sky-400 bg-white shadow-sm' : 'border-sky-200 bg-white/60'
+                                  }`}>{sub}</button>
+                              ))}
+                            </div>
+                            {currentEntry.waitingSubType === 'Other' && (
+                              <input type="text" value={currentEntry.waitingSubTypeOther || ''} 
+                                onChange={(e) => setCurrentEntry({ ...currentEntry, waitingSubTypeOther: e.target.value })}
+                                className="w-full mt-2 px-4 py-3 rounded-xl border border-stone-300 focus:border-sky-400 focus:outline-none font-light"
+                                placeholder="Please specify..." />
+                            )}
+                          </div>
+                        )}
+                      </div>
+
+                      <div>
+                        <label className="block text-base font-normal text-stone-900 mb-3">How long did you wait? *</label>
+                        <div className="grid grid-cols-3 gap-2">
+                          {config.durations.map(dur => (
+                            <button key={dur} onClick={() => setCurrentEntry({ ...currentEntry, duration: dur })}
+                              className={`px-3 py-2.5 rounded-xl border text-sm text-center font-light ${
+                                currentEntry.duration === dur ? 'border-sky-400 bg-white shadow-sm' : 'border-sky-200 bg-white/60'
+                              }`}>{dur}</button>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Section 2: Emotional Journey */}
+                    <div className="bg-gradient-to-br from-rose-50 to-pink-50 rounded-3xl p-6 border border-rose-100">
+                      <h3 className="text-2xl font-normal text-stone-900 mb-1">💭 Your Emotional Journey</h3>
+                      <p className="text-sm text-stone-500 mb-6 font-light">How did your feelings change?</p>
+                      
+                      {emotionPoints.map((point, idx) => (
+                        <div key={point.id} className="mb-4">
+                          <label className="block text-base font-normal text-stone-900 mb-3">
+                            How did you feel at the {point.label.toLowerCase()}? *
+                          </label>
+                          <div className="grid grid-cols-3 gap-2">
+                            {emotions.map(em => (
+                              <button key={em.name} onClick={() => updateEmotion(point.id, 'emotion', em.name)}
+                                className={`px-3 py-2 rounded-xl border text-sm flex items-center gap-2 font-light ${
+                                  point.emotion === em.name ? 'border-rose-400 bg-white shadow-sm' : 'border-stone-200 hover:border-rose-300'
+                                }`}>
+                                <span className="text-2xl">{em.emoji}</span>
+                                <span>{em.name}</span>
+                              </button>
+                            ))}
+                          </div>
+                          {point.emotion === 'Other' && (
+                            <input type="text" value={point.custom || ''} onChange={(e) => updateEmotion(point.id, 'custom', e.target.value)}
+                              className="w-full mt-2 px-4 py-3 rounded-xl border border-stone-300 focus:border-rose-400 focus:outline-none font-light"
+                              placeholder="Describe your emotion..." />
+                          )}
+                          {idx === 0 && emotionPoints.length < 6 && (
+                            <button onClick={addEmotion} 
+                              className="mt-3 w-full py-3 border border-dashed border-rose-300 rounded-xl text-rose-600 flex items-center justify-center gap-2 hover:bg-rose-50 transition-all">
+                              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
+                              </svg> Add a moment in between
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+
+                    {/* Section 3: Your Experience */}
+                    <div className="bg-gradient-to-br from-emerald-50 to-teal-50 rounded-3xl p-6 border border-emerald-100">
+                      <h3 className="text-2xl font-normal text-stone-900 mb-1">✨ Your Experience</h3>
+                      <p className="text-sm text-stone-500 mb-6 font-light">What was it like?</p>
+                      
+                      <div className="mb-5">
+                        <label className="block text-base font-normal text-stone-900 mb-3">How did you occupy your time? (select all that apply)</label>
+                        <div className="grid grid-cols-2 gap-2">
+                          {config.activities.map(act => (
+                            <button key={act} onClick={() => toggle('activities', act)}
+                              className={`px-3 py-2 rounded-xl border text-sm text-left font-light ${
+                                (currentEntry.activities || []).includes(act) ? 'border-emerald-400 bg-white shadow-sm' : 'border-stone-200 bg-white/60'
+                              }`}>{act}</button>
+                          ))}
+                        </div>
+                        {(currentEntry.activities || []).includes('Other') && (
+                          <input type="text" value={currentEntry.activitiesOther || ''} 
+                            onChange={(e) => setCurrentEntry({ ...currentEntry, activitiesOther: e.target.value })}
+                            className="w-full mt-2 px-4 py-3 rounded-xl border border-stone-300 focus:border-emerald-400 focus:outline-none font-light"
+                            placeholder="Please specify..." />
+                        )}
+                      </div>
+
+                      <div className="mb-5">
+                        <label className="block text-base font-normal text-stone-900 mb-3">Who were you with?</label>
+                        <div className="grid grid-cols-2 gap-2">
+                          {config.withWho.map(who => (
+                            <button key={who} onClick={() => setCurrentEntry({ ...currentEntry, withWho: who, withWhoOther: '' })}
+                              className={`px-3 py-2 rounded-xl border text-sm text-left font-light ${
+                                currentEntry.withWho === who ? 'border-emerald-400 bg-white shadow-sm' : 'border-stone-200 bg-white/60'
+                              }`}>{who}</button>
+                          ))}
+                        </div>
+                        {currentEntry.withWho === 'Other' && (
+                          <input type="text" value={currentEntry.withWhoOther || ''} 
+                            onChange={(e) => setCurrentEntry({ ...currentEntry, withWhoOther: e.target.value })}
+                            className="w-full mt-2 px-4 py-3 rounded-xl border border-stone-300 focus:border-emerald-400 focus:outline-none font-light"
+                            placeholder="Please specify..." />
+                        )}
+                      </div>
+
+                      <div className="mb-5">
+                        <label className="block text-base font-normal text-stone-900 mb-3">What was the social vibe?</label>
+                        <div className="grid grid-cols-2 gap-2">
+                          {config.socialVibes.map(vibe => (
+                            <button key={vibe} onClick={() => setCurrentEntry({ ...currentEntry, socialVibe: vibe, socialVibeOther: '' })}
+                              className={`px-3 py-2 rounded-xl border text-sm text-left font-light ${
+                                currentEntry.socialVibe === vibe ? 'border-emerald-400 bg-white shadow-sm' : 'border-stone-200 bg-white/60'
+                              }`}>{vibe}</button>
+                          ))}
+                        </div>
+                        {currentEntry.socialVibe === 'Other' && (
+                          <input type="text" value={currentEntry.socialVibeOther || ''} 
+                            onChange={(e) => setCurrentEntry({ ...currentEntry, socialVibeOther: e.target.value })}
+                            className="w-full mt-2 px-4 py-3 rounded-xl border border-stone-300 focus:border-emerald-400 focus:outline-none font-light"
+                            placeholder="Please specify..." />
+                        )}
+                      </div>
+
+                      <div className="mb-5">
+                        <label className="block text-base font-normal text-stone-900 mb-3">The physical space felt:</label>
+                        <div className="grid grid-cols-2 gap-2">
+                          {config.spaceFeels.map(feel => (
+                            <button key={feel} onClick={() => setCurrentEntry({ ...currentEntry, spaceFeel: feel, spaceFeelOther: '' })}
+                              className={`px-3 py-2 rounded-xl border text-sm text-left font-light ${
+                                currentEntry.spaceFeel === feel ? 'border-emerald-400 bg-white shadow-sm' : 'border-stone-200 bg-white/60'
+                              }`}>{feel}</button>
+                          ))}
+                        </div>
+                        {currentEntry.spaceFeel === 'Other' && (
+                          <input type="text" value={currentEntry.spaceFeelOther || ''} 
+                            onChange={(e) => setCurrentEntry({ ...currentEntry, spaceFeelOther: e.target.value })}
+                            className="w-full mt-2 px-4 py-3 rounded-xl border border-stone-300 focus:border-emerald-400 focus:outline-none font-light"
+                            placeholder="Please specify..." />
+                        )}
+                      </div>
+
+                      <div className="mb-5">
+                        <label className="block text-base font-normal text-stone-900 mb-3">Notable things around you: (select all that apply)</label>
+                        <div className="grid grid-cols-2 gap-2">
+                          {config.notableThings.map(thing => (
+                            <button key={thing.name} onClick={() => toggle('notableThings', thing.name)}
+                              className={`px-3 py-2 rounded-xl border text-sm text-left font-light flex items-center gap-2 ${
+                                (currentEntry.notableThings || []).includes(thing.name) ? 'border-emerald-400 bg-white shadow-sm' : 'border-stone-200 bg-white/60'
+                              }`}>
+                              <span className="text-lg">{thing.icon}</span>
+                              <span className="flex-1">{thing.name}</span>
+                            </button>
+                          ))}
+                        </div>
+                        {(currentEntry.notableThings || []).includes('Other') && (
+                          <input type="text" value={currentEntry.notableThingsOther || ''} 
+                            onChange={(e) => setCurrentEntry({ ...currentEntry, notableThingsOther: e.target.value })}
+                            className="w-full mt-2 px-4 py-3 rounded-xl border border-stone-300 focus:border-emerald-400 focus:outline-none font-light"
+                            placeholder="Please specify..." />
+                        )}
+                      </div>
+
+                      <div>
+                        <label className="block text-base font-normal text-stone-900 mb-3">
+                          How did these objects around you influence your waiting experience?
+                        </label>
+                        <textarea value={currentEntry.objectInfluence || ''} 
+                          onChange={(e) => setCurrentEntry({ ...currentEntry, objectInfluence: e.target.value })}
+                          className="w-full px-4 py-3 rounded-xl border border-stone-300 focus:border-emerald-400 focus:outline-none font-light min-h-24"
+                          placeholder="Did anything make your wait better or worse? How?" />
+                      </div>
+                    </div>
+
+                    {/* Section 4: Capture the Moment */}
+                    <div className="bg-gradient-to-br from-amber-50 to-yellow-50 rounded-3xl p-6 border border-amber-100">
+                      <h3 className="text-2xl font-normal text-stone-900 mb-1">📸 Capture the Space</h3>
+                      <p className="text-sm text-stone-500 mb-6 font-light">If your surroundings allow, we'd love to see your waiting space!</p>
+                      
+                      <div className="flex items-center gap-4">
+                        <label className="flex-1 cursor-pointer">
+                          <div className="border-2 border-dashed border-amber-300 rounded-xl p-6 text-center hover:border-amber-400 transition-all">
+                            {currentEntry.photo ? (
+                              <img src={currentEntry.photo} alt="Waiting space" className="max-w-full h-48 mx-auto rounded-lg object-cover" />
+                            ) : (
+                              <div>
+                                <svg className="w-12 h-12 text-amber-600 mx-auto mb-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
+                                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" />
+                                </svg>
+                                <p className="text-sm text-stone-600 font-light">Click to add photo (optional)</p>
+                              </div>
+                            )}
+                          </div>
+                          <input type="file" accept="image/*" onChange={handlePhoto} className="hidden" />
+                        </label>
+                      </div>
+                    </div>
+
+                    {/* Additional Thoughts */}
+                    <div className="bg-gradient-to-br from-violet-50 to-purple-50 rounded-3xl p-6 border border-violet-100">
+                      <h3 className="text-2xl font-normal text-stone-900 mb-1">💬 Final Thoughts</h3>
+                      <p className="text-sm text-stone-500 mb-6 font-light">Anything else about this wait you'd like to share?</p>
+                      
+                      <textarea value={currentEntry.additionalThoughts || ''} 
+                        onChange={(e) => setCurrentEntry({ ...currentEntry, additionalThoughts: e.target.value })}
+                        className="w-full px-4 py-3 rounded-xl border border-stone-300 focus:border-violet-400 focus:outline-none font-light min-h-32"
+                        placeholder="Any other observations, feelings, or ideas..." />
+                    </div>
+
+                    {/* Save Button */}
+                    <div className="sticky bottom-0 bg-white p-4 -mx-6 md:-mx-8 border-t border-stone-200 rounded-b-3xl">
+                      <button onClick={saveEntry} disabled={!canSave || isSubmitting}
+                        className="w-full bg-amber-600 text-white py-4 rounded-xl font-light hover:shadow-lg transition-all disabled:opacity-50 disabled:cursor-not-allowed">
+                        {isSubmitting ? 'Saving...' : canSave ? 'Save This Entry ✨' : 'Please fill required fields (*, start & end emotions)'}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          );
+        };
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<WaitingDiary />);
+    </script>
+</body>
+</html>
